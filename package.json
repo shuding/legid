@@ -29,11 +29,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shuding/legitid.git"
+    "url": "git+https://github.com/shuding/legid.git"
   },
-  "homepage": "https://github.com/shuding/legitid#readme",
+  "homepage": "https://github.com/shuding/legid#readme",
   "bugs": {
-    "url": "https://github.com/shuding/legitid/issues"
+    "url": "https://github.com/shuding/legid/issues"
   },
   "keywords": [
     "id",
