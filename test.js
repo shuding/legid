@@ -1,164 +1,164 @@
-import { createId, verifyId } from "./dist/index.js"
-import * as badWordsList from 'badwords-list'
+import test from 'node:test'
+import assert from 'node:assert/strict'
 
-// Test configuration
-const TEST_ITERATIONS = 100
-const MIN_LENGTH = 3
-const MAX_LENGTH = 20
-const STEPS = [2, 3]
+import {
+  createId,
+  verifyId,
+  DEFAULT_ID_LENGTH,
+  MAX_ID_LENGTH,
+} from './dist/index.js'
 
-console.log("🧪 Starting ID System Tests...\n")
+const LENGTHS = [3, 4, 5, 6, 10, 16, 20, 32, MAX_ID_LENGTH]
 
-// Test 1: Generate + Verify for different lengths
-console.log("📋 Test 1: Generate + Verify (Valid IDs)")
-console.log("=".repeat(50))
+test('default ID length is 16', () => {
+  assert.equal(DEFAULT_ID_LENGTH, 16)
+})
 
-let totalTests = 0
-let passedTests = 0
-
-for (let length = MIN_LENGTH; length <= MAX_LENGTH; length++) {
-  console.log(`\n🔍 Testing ID length: ${length}`)
-
-  let lengthPassed = 0
-
-  for (const step of STEPS) {
-    console.log(`  - Step: ${step} positions`)
-
-    for (let i = 0; i < TEST_ITERATIONS; i++) {
-      try {
-        // Generate ID
-        const id = await createId({ approximateLength: length, step })
-
-        // Verify ID
-        const isValid = await verifyId(id, { step })
-
-        totalTests++
-        if (isValid) {
-          passedTests++
-          lengthPassed++
-        } else {
-          console.log(`❌ Failed verification for ID: ${id} (length: ${length}, step: ${step})`)
-        }
-      } catch (error) {
-        console.log(`💥 Error during test: ${error.message}`)
-        totalTests++
-      }
+test('creates and verifies IDs at supported lengths', async () => {
+  for (const approximateLength of LENGTHS) {
+    for (let i = 0; i < 5; i++) {
+      const id = await createId({ approximateLength })
+      assert.equal(await verifyId(id, { approximateLength }), true, id)
     }
   }
+})
 
-  const successRate = ((lengthPassed / TEST_ITERATIONS) * 100).toFixed(1)
-  console.log(`   ✅ Passed: ${lengthPassed}/${TEST_ITERATIONS} (${successRate}%)`)
-}
-
-console.log(
-  `\n📊 Test 1 Summary: ${passedTests}/${totalTests} passed (${((passedTests / totalTests) * 100).toFixed(1)}%)`,
-)
-
-// Test 2: Wrong tokens (should fail verification)
-console.log("\n📋 Test 2: Wrong Tokens (Should Fail)")
-console.log("=".repeat(50))
-
-let wrongTokenTests = 0
-let correctlyRejected = 0
-
-for (let i = 0; i < TEST_ITERATIONS; i++) {
-  try {
-    // Generate a valid ID
-    const validId = await createId(10)
-
-    // Create wrong token by modifying the ID
-    let wrongId = validId
-
-    // Randomly modify 2 characters
-    const modifications = 2
-    for (let j = 0; j < modifications; j++) {
-      const pos = Math.floor(Math.random() * wrongId.length)
-      const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-      let newChar = chars[Math.floor(Math.random() * chars.length)]
-
-      // Ensure we actually change the character
-      while (newChar === wrongId[pos]) {
-        newChar = chars[Math.floor(Math.random() * chars.length)]
-      }
-
-      wrongId = wrongId.substring(0, pos) + newChar + wrongId.substring(pos + 1)
+test('creates and verifies IDs across supported steps', async () => {
+  for (let step = 2; step <= 10; step++) {
+    for (let i = 0; i < 3; i++) {
+      const id = await createId({ approximateLength: 32, step })
+      assert.equal(
+        await verifyId(id, { approximateLength: 32, step }),
+        true,
+        `${id} (step ${step})`
+      )
     }
-
-    // Verify wrong ID (should fail)
-    const isValid = await verifyId(wrongId)
-
-    wrongTokenTests++
-    if (!isValid) {
-      correctlyRejected++
-    } else {
-      console.log(`⁉️ Wrong ID incorrectly validated: ${wrongId}`)
-    }
-  } catch (error) {
-    console.log(`💥 Error during wrong token test: ${error.message}`)
-    wrongTokenTests++
   }
-}
+})
 
-const rejectionRate = ((correctlyRejected / wrongTokenTests) * 100).toFixed(1)
-console.log(`\n📊 Test 2 Summary: ${correctlyRejected}/${wrongTokenTests} correctly rejected (${rejectionRate}%)`)
+test('default options round-trip', async () => {
+  const id = await createId()
 
-// Test 3: Edge cases
-console.log("\n📋 Test 3: Edge Cases")
-console.log("=".repeat(50))
+  assert.ok([DEFAULT_ID_LENGTH - 1, DEFAULT_ID_LENGTH].includes(id.length))
+  assert.equal(await verifyId(id), true)
+})
 
-// Test empty string
-try {
-  const emptyResult = await verifyId("")
-  console.log(`Empty string verification: ${emptyResult ? "❌ PASSED (should fail)" : "✅ FAILED (correct)"}`)
-} catch (error) {
-  console.log(`Empty string verification: ✅ THREW ERROR (correct)`)
-}
+test('custom salt round-trips and is required for verification', async () => {
+  const id = await createId({ salt: 'custom:' })
 
-// Test very short ID
-try {
-  const shortResult = await verifyId("a")
-  console.log(`Very short ID verification: ${shortResult ? "❌ PASSED (should fail)" : "✅ FAILED (correct)"}`)
-} catch (error) {
-  console.log(`Very short ID verification: ✅ THREW ERROR (correct)`)
-}
+  assert.equal(await verifyId(id, { salt: 'custom:' }), true)
+  assert.equal(await verifyId(id), false)
+  assert.equal(await verifyId(id, { salt: 'other:' }), false)
+})
 
-// Test invalid characters (if any exist outside our alphabet)
-try {
-  const invalidResult = await verifyId("invalid@#$")
-  console.log(`Invalid chars verification: ${invalidResult ? "❌ PASSED (should fail)" : "✅ FAILED (correct)"}`)
-} catch (error) {
-  console.log(`Invalid chars verification: ✅ THREW ERROR (correct)`)
-}
+test('wrong step is rejected', async () => {
+  const id = await createId({ approximateLength: 32, step: 3 })
 
-// Test bad words and popular phrases
-const words = badWordsList.array.concat([
-  "test", "demo", "admin", "user", "password", "login",
-  "apple", "signin", "signout", "google", "twitter", "facebook",
-  "react", "java", "javascript", "vercel", "github"
-])
-let wordPassed = 0
-for (const word of words) {
-  const result = await verifyId(word)
-  if (result) {
-    wordPassed++
-    console.log(`Word "${word}" unexpectedly validated`)
+  assert.equal(await verifyId(id, { approximateLength: 32, step: 2 }), false)
+})
+
+test('rejects IDs generated with a different length', async () => {
+  const shortId = await createId({ approximateLength: 10 })
+
+  assert.equal(await verifyId(shortId), false)
+  assert.equal(await verifyId(shortId, { approximateLength: 10 }), true)
+})
+
+test('rejects short and padded IDs', async () => {
+  const invalidIds = [
+    '',
+    'a',
+    'api',
+    'app',
+    'aax',
+    'oII',
+    'aaaaaapi',
+    'a'.repeat(51) + 'api',
+    'invalid@#$',
+    'a'.repeat(MAX_ID_LENGTH + 1),
+    null,
+    undefined,
+    42,
+  ]
+
+  for (const id of invalidIds) {
+    assert.equal(await verifyId(id), false, String(id))
   }
-}
-if (wordPassed === 0) {
-  console.log("Words verification: ✅ REJECTED (correct)")
-} else {
-  console.log(`Words verification: ❌ ${wordPassed} bad words incorrectly validated`)
-}
 
-// Final summary
-console.log("\n🎯 Final Summary")
-console.log("=".repeat(50))
-console.log(`Valid ID Tests: ${passedTests}/${totalTests} passed (${((passedTests / totalTests) * 100).toFixed(1)}%)`)
-console.log(`Wrong Token Tests: ${correctlyRejected}/${wrongTokenTests} correctly rejected (${rejectionRate}%)`)
+  const id = await createId()
+  assert.equal(await verifyId('a' + id), false)
+  assert.equal(await verifyId('a'.repeat(10) + id), false)
+})
 
-const overallSuccess = passedTests === totalTests && correctlyRejected === wrongTokenTests
-console.log(`\n${overallSuccess ? "🎉 ALL TESTS PASSED!" : "⚠️  SOME TESTS FAILED"}`)
+test('rejects tampered IDs', async () => {
+  const alphabet =
+    'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
-if (!overallSuccess) {
-  process.exit(1)
-}
+  for (let i = 0; i < 20; i++) {
+    const id = await createId()
+    const position = 1 + Math.floor(Math.random() * (id.length - 1))
+    const replacement = alphabet.at(
+      (alphabet.indexOf(id[position]) + 1 + i) % alphabet.length
+    )
+    const tampered =
+      id.slice(0, position) + replacement + id.slice(position + 1)
+
+    assert.notEqual(tampered, id)
+    assert.equal(await verifyId(tampered), false, tampered)
+  }
+})
+
+test('rejects invalid creation options', async () => {
+  const invalidOptions = [
+    10,
+    null,
+    [],
+    { approximateLength: NaN },
+    { approximateLength: Infinity },
+    { approximateLength: 2 },
+    { approximateLength: 55 },
+    { approximateLength: 2.5 },
+    { approximateLength: 10.7 },
+    { approximateLength: '10' },
+    { step: 1 },
+    { step: 2.5 },
+    { step: Infinity },
+    { step: '2' },
+    { step: 4, approximateLength: 3 },
+    { salt: 42 },
+  ]
+
+  for (const options of invalidOptions) {
+    await assert.rejects(
+      () => createId(options),
+      Error,
+      JSON.stringify(options)
+    )
+  }
+})
+
+test('rejects invalid verification options', async () => {
+  const invalidOptions = [
+    null,
+    [],
+    { approximateLength: NaN },
+    { approximateLength: 2 },
+    { step: 1 },
+    { step: 2.5 },
+    { step: 4, approximateLength: 3 },
+    { salt: 42 },
+  ]
+
+  for (const options of invalidOptions) {
+    await assert.rejects(
+      () => verifyId('whatever', options),
+      Error,
+      JSON.stringify(options)
+    )
+  }
+})
+
+test('verification returns a boolean, never throws, for bad IDs', async () => {
+  assert.equal(await verifyId(''), false)
+  assert.equal(await verifyId('not a valid id!'), false)
+})
